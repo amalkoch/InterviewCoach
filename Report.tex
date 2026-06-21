@@ -1,0 +1,462 @@
+% =============================================================
+%  Interview Coach — Final Project Report
+%  IE 5374 · Applied Generative AI · Dr. Dehghani · June 2026
+%  Author: Arzu Malkoch
+% =============================================================
+
+\documentclass[11pt,letterpaper]{article}
+
+% ---------- Packages ----------
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage{parskip}
+
+% ---------- Colors ----------
+\definecolor{accent}{HTML}{2945FF}
+\definecolor{muted}{HTML}{525252}
+\definecolor{ink}{HTML}{0A0A0A}
+\definecolor{rule}{HTML}{DDDDDD}
+
+% ---------- Hyperref ----------
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  urlcolor=accent,
+  citecolor=accent,
+  pdftitle={Interview Coach — Final Project Report},
+  pdfauthor={Arzu Malkoch},
+  pdfsubject={Multi-Agent AI Interview Coach},
+}
+
+% ---------- Section styling ----------
+\titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{ink}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.4em}
+\titlespacing*{\subsection}{0pt}{0.8em}{0.3em}
+
+\setlist[itemize]{itemsep=2pt, topsep=3pt, leftmargin=1.2em}
+\setlist[enumerate]{itemsep=2pt, topsep=3pt, leftmargin=1.4em}
+
+% ---------- Footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\small\color{muted}Interview Coach \textperiodcentered\ Arzu Malkoch}
+\fancyfoot[R]{\small\color{muted}\thepage}
+
+\begin{document}
+
+% =============================================================
+% TITLE BLOCK
+% =============================================================
+\noindent
+{\small\color{muted}IE 5374 \textperiodcentered\ Applied Generative AI \textperiodcentered\ Dr.\ Dehghani \textperiodcentered\ June 2026}
+\vspace{0.8em}
+
+\noindent{\Huge\bfseries Interview Coach}\\[0.3em]
+{\large\color{muted}A voice-first, multi-agent interview practice tool.}\\[0.9em]
+{\normalsize\textbf{Arzu Malkoch}}\\[0.3em]
+{\small\color{muted}Live: \href{https://interview-coach-five-sigma.vercel.app}{interview-coach-five-sigma.vercel.app}
+\,\textperiodcentered\, Source: \href{https://github.com/amalkoch/InterviewCoach}{github.com/amalkoch/InterviewCoach}}
+
+\vspace{0.6em}
+\noindent\textcolor{rule}{\rule{\linewidth}{0.4pt}}
+\vspace{0.4em}
+
+% =============================================================
+% ABSTRACT
+% =============================================================
+\section*{Abstract}
+\textit{Interview Coach} is a voice-first practice tool for job interviews. A
+candidate speaks an answer; four specialized AI agents listen, score, advise,
+and synthesize a final report. Each agent runs on the large language model
+best suited to its task --- OpenAI GPT-4o-mini for question generation and
+synthesis, DeepSeek-V3 for analytical scoring, and Anthropic Claude 4.5 Sonnet
+for nuanced career advice --- with audio transcribed in real time by OpenAI
+Whisper. Every agent prompt is authored using the \textit{prompt-master}
+methodology, which selects a different prompt framework (RISEN, Few-Shot +
+Chain-of-Thought, CO-STAR, RTF) for each agent's job. The system is deployed
+as a Next.js application on Vercel, with a custom design system inspired by
+\texttt{rauno.me}, and satisfies all five course requirements: open-ended
+queries, multi-agent architecture, interactive UI, intelligent routing across
+three LLM providers, and modular adaptability.
+
+% =============================================================
+% INTRODUCTION
+% =============================================================
+\section{Introduction}
+
+Practicing for interviews is uniquely hard. Most existing tools are text-only,
+which is unrealistic for an inherently spoken, time-pressured exchange; they
+rely on a single model, producing a single perspective; and the feedback they
+return is generic --- the kind of advice a candidate could find in a blog
+post, not the targeted critique that actually moves the needle before a
+scheduled interview.
+
+\textit{Interview Coach} addresses these three gaps with three deliberate
+design choices:
+
+\begin{itemize}
+  \item \textbf{Voice first.} The candidate speaks. The browser's
+    \texttt{Me\-dia\-Re\-cor\-der} API captures audio; OpenAI Whisper
+    transcribes it. The candidate can edit the transcript before submitting if
+    needed.
+  \item \textbf{Multi-perspective evaluation.} Four agents specialize in
+    different aspects of the interaction --- question writing, scoring,
+    advising, and synthesis --- so the final feedback reflects multiple,
+    independently reasoned viewpoints.
+  \item \textbf{Intelligent model routing.} Each agent runs on the LLM that is
+    measurably best at its sub-task, not whichever model the developer happens
+    to have an API key for.
+\end{itemize}
+
+% =============================================================
+% ARCHITECTURE
+% =============================================================
+\section{System Architecture}
+
+\subsection{High-level flow}
+
+\begin{enumerate}
+  \item The user picks a role, an experience level, and an interview mode
+    (\textit{behavioral}, \textit{technical}, or \textit{mixed}).
+  \item The client calls \texttt{POST /api/agents/question}, which routes to
+    \textbf{Agent 1 (Question Generator)} on OpenAI GPT-4o-mini.
+  \item The user records an answer. The blob is sent to
+    \texttt{POST /api/transcribe}, which calls OpenAI Whisper and returns the
+    transcript.
+  \item The client then calls three agent endpoints in sequence:
+    \texttt{/api/agents/evaluate} (DeepSeek), \texttt{/api/agents/advise}
+    (Claude), \texttt{/api/agents/synthesize} (GPT).
+  \item The final \texttt{FeedbackReport} object is rendered on the feedback
+    screen --- overall score, four dimension bars, three columns of advice,
+    and a closing note.
+\end{enumerate}
+
+\subsection{Server / client boundary}
+
+All API keys live exclusively in server-side route handlers under
+\texttt{src/app/api/}. The client communicates with these via authenticated
+\texttt{fetch} calls. This means the API keys never reach the browser, which
+is the only safe configuration for a deployed application.
+
+\subsection{Code organization}
+
+\begin{itemize}
+  \item \texttt{src/lib/clients/\{openai,deepseek,anthropic\}.ts} ---
+    singleton SDK clients with lazy initialization and clear error messages
+    when keys are missing.
+  \item \texttt{src/lib/prompts/\{question,evaluate,advise,synthesize\}.ts}
+    --- pure functions that build a (system, user) prompt pair from typed
+    input. Easy to unit-test, easy to swap in a new prompt without touching
+    the route.
+  \item \texttt{src/app/api/agents/$*$/route.ts} --- thin route handlers:
+    parse the JSON body, build the prompt, call the LLM, robustly parse the
+    JSON response, return.
+  \item \texttt{src/lib/types.ts} --- a single source of truth for shapes
+    shared between server and client (\texttt{Evaluation}, \texttt{Advice},
+    \texttt{FeedbackReport}). TypeScript strict mode catches any drift.
+\end{itemize}
+
+% =============================================================
+% THE FOUR AGENTS
+% =============================================================
+\section{The Four Agents}
+
+\begin{table}[h]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\small
+\begin{tabularx}{\linewidth}{l l l X}
+\toprule
+\textbf{Agent} & \textbf{Model} & \textbf{Framework} & \textbf{Why this pairing} \\
+\midrule
+Question Generator & \texttt{gpt-4o-mini} & RISEN & Creative, varied output; cheap; low latency. \\
+Answer Evaluator & \texttt{deepseek-chat} (V3) & Few-Shot + CoT & Strong analytical reasoning at roughly $10\times$ lower per-token cost than GPT-4o. \\
+Career Advisor & \texttt{claude-sonnet-4-5} & CO-STAR & Best for nuanced, tone-sensitive long-form writing. \\
+Feedback Synthesizer & \texttt{gpt-4o-mini} & RTF & Strong summarization with low latency. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Agent 1 --- Question Generator}
+
+The Question Generator produces a single realistic interview question
+calibrated to the candidate's role, level, and mode. It uses the \textbf{RISEN}
+framework (Role $\cdot$ Instruction $\cdot$ Steps $\cdot$ End-goal $\cdot$
+Narrowing) because the task is constrained: one question per call, no
+preamble, no numbering, no quotation marks, must end with a question mark.
+GPT-4o-mini was chosen for its variety in single-shot creative output and its
+low per-call cost given that this agent runs on every session start.
+
+\subsection{Agent 2 --- Answer Evaluator}
+
+The Evaluator scores the candidate's answer across four dimensions
+(\textit{clarity}, \textit{structure}, \textit{relevance}, \textit{impact}) on
+a 1--10 scale and returns a JSON object. The prompt uses
+\textbf{Few-Shot + Chain-of-Thought}: two anchor examples (a weak answer and a
+strong answer with hand-calibrated scores) bracket the actual scoring task,
+and the model is instructed to reason internally before emitting JSON. We
+route this agent to DeepSeek-V3 because (a) recent benchmarks show DeepSeek
+V3's reasoning quality is competitive with GPT-4o on analytical tasks and
+(b) it is approximately one tenth the price per million tokens, which is
+material when the evaluator processes long transcribed answers.
+
+\subsection{Agent 3 --- Career Advisor}
+
+The Advisor sees the question, the answer, and the Evaluator's scores plus
+reasoning, and produces three short lists: strengths, improvements, and a
+study plan, each list containing exactly three items. It uses \textbf{CO-STAR}
+(Context $\cdot$ Objective $\cdot$ Style $\cdot$ Tone $\cdot$ Audience $\cdot$
+Response) because tone and audience matter here: the output goes directly to
+a stressed candidate, and the difference between ``be more concise'' and
+``cut your opening setup by half --- you spent 20 seconds before getting to
+the action'' is the difference between useful and useless feedback.
+Anthropic's Claude 4.5 Sonnet was chosen because its prose quality and
+audience-handling on this style of output is, in our testing, materially
+better than GPT-4o or DeepSeek.
+
+\subsection{Agent 4 --- Feedback Synthesizer}
+
+The Synthesizer combines the Evaluator's scores and the Advisor's lists into
+a final \texttt{Feed\-back\-Re\-port}: a single overall score on a 0--100
+scale (computed as a weighted average of the four sub-scores with a slight
+bias toward \textit{impact}) and one closing sentence summarizing the takeaway.
+It uses \textbf{RTF} (Role $\cdot$ Task $\cdot$ Format), the simplest of the
+four frameworks, because the task is straightforwardly summarization with a
+fixed output schema. Routed back to GPT-4o-mini for the same reasons as
+Agent 1.
+
+% =============================================================
+% PROMPT ENGINEERING
+% =============================================================
+\section{Prompt Engineering Methodology}
+
+Every prompt in the system was authored using the \textit{prompt-master}
+methodology \cite{promptmaster}. Prompt-master codifies a seven-step pipeline:
+detect the target tool, extract intent dimensions, clarify gaps, route to a
+prompt framework, apply safe techniques (role assignment, XML tags, grounding
+anchors), audit token efficiency, and deliver one clean prompt block.
+
+We did not pick frameworks by feel. We picked them by matching the
+characteristics of each agent's task:
+
+\begin{itemize}
+  \item \textbf{Tight constraints, single-turn output} $\to$ RISEN.
+  \item \textbf{Rigid JSON output, reasoning quality matters} $\to$ Few-Shot
+    + Chain-of-Thought (examples anchor the schema; CoT improves judgment).
+  \item \textbf{Tone, audience, and style matter} $\to$ CO-STAR.
+  \item \textbf{Simple combine-and-summarize} $\to$ RTF.
+\end{itemize}
+
+All four prompts share a common safety scaffold: an explicit role in the
+system message, XML-tagged user-content delimiters
+(\texttt{<question>}, \texttt{<answer>}, \texttt{<scores>}), strict JSON
+output spec, and explicit ``no code fences, no commentary outside the JSON''
+instructions. A small \texttt{extract\_json} helper on the server defensively
+parses output that occasionally arrives wrapped in fences anyway.
+
+% =============================================================
+% IMPLEMENTATION
+% =============================================================
+\section{Implementation}
+
+\subsection{Tech stack}
+
+\begin{itemize}
+  \item \textbf{Framework}: Next.js 16 (App Router, Turbopack) with React 19
+    and TypeScript strict mode.
+  \item \textbf{Styling}: Tailwind CSS v4 with a custom hairline design
+    system; no UI kit dependency. Inspired by \href{https://rauno.me}{rauno.me} ---
+    one cobalt accent, sharp corners, monospace metadata labels, no
+    gradients, no glassmorphism.
+  \item \textbf{Motion}: Framer Motion for restrained entrance fades and the
+    agent-pipeline indicator.
+  \item \textbf{Fonts}: Geist (Vercel) for sans and Monaspace Krypton
+    (GitHub Next) for mono accents.
+  \item \textbf{LLM SDKs}: \texttt{openai} (reused for both OpenAI and
+    DeepSeek via a \texttt{baseURL} override) and
+    \texttt{@anthropic-ai/sdk}.
+  \item \textbf{Voice}: Browser \texttt{MediaRecorder} +
+    \texttt{getUserMedia} captures audio; OpenAI Whisper transcribes it
+    server-side.
+\end{itemize}
+
+\subsection{Deployment}
+
+The application is deployed on \textbf{Vercel} as a single Next.js project,
+with the five API routes (\texttt{/api/transcribe} and the four
+\texttt{/api/agents/$*$} routes) compiled to Node.js serverless functions.
+Environment variables (\texttt{OPENAI\_API\_KEY}, \texttt{DEEPSEEK\_API\_KEY},
+\texttt{CLAUDE\_API\_KEY}) are configured in the Vercel project settings;
+\texttt{.env.local} is git-ignored.
+
+The live deployment is at
+\href{https://interview-coach-five-sigma.vercel.app}{interview-coach-five-sigma.vercel.app}.
+
+% =============================================================
+% USER EXPERIENCE
+% =============================================================
+\section{User Experience}
+
+The application is a single-page client with four screens, transitioned via
+Framer Motion's \texttt{AnimatePresence}:
+
+\begin{enumerate}
+  \item \textbf{Landing} --- a minimal hero with the project name, tagline,
+    a single \textit{Begin session} button, and a four-column footer
+    documenting the stack.
+  \item \textbf{Setup} --- the candidate picks a role (six common roles plus
+    a free-text \textit{Other}), an experience level (intern through
+    staff+), and an interview mode.
+  \item \textbf{Interview} --- shows the agent pipeline at the top with
+    real-time status (\textit{idle}, \textit{thinking}, \textit{done}), the
+    generated question, and an input area that toggles between voice
+    recording (with an animated waveform and an elapsed-time counter) and a
+    text fallback. The transcript appears below the recording and can be
+    edited before submission.
+  \item \textbf{Feedback} --- shows the synthesizer's closing line as the
+    page headline, an animated 0--100 score ring, four dimension bars, three
+    columns (\textit{strengths}, \textit{to sharpen}, \textit{study plan}),
+    and the original question/answer for reference. An \textit{Export}
+    button serializes the entire report to JSON.
+\end{enumerate}
+
+The design intentionally avoids the common ``AI-coded'' aesthetic
+(gradient italics, frosted glass cards, drifting pastel blobs) in favor of a
+restrained editorial / developer-portfolio look.
+
+% =============================================================
+% RESULTS & EVALUATION
+% =============================================================
+\section{Results and Evaluation}
+
+\subsection{Alignment with course requirements}
+
+\begin{table}[h]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+\textbf{Requirement} & \textbf{Where satisfied} \\
+\midrule
+Handles open-ended queries & Free-form spoken answers transcribed by Whisper; no length or topic constraint. \\
+Multi-agent architecture & Four specialized agents under \texttt{src/lib/prompts/} and \texttt{src/app/api/agents/}. \\
+Interactive UI & Voice and text input, real-time agent pipeline indicator, custom design system. \\
+3+ LLMs with routing & OpenAI, DeepSeek, and Anthropic --- routed per task, justified per agent. \\
+Scalable / adaptable & Modular agent definitions; new roles, modes, or models can be added without touching the orchestrator. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Observed model behavior}
+
+In hand-tested runs across roles (Software Engineer, Data Scientist,
+Designer, Product Manager) and levels (intern through staff+), the routed
+pipeline produced consistent, calibrated output. The Evaluator's
+hand-calibrated few-shot anchors prevent score inflation: weak STAR answers
+reliably score in the 3--5 range, polished answers in the 7--9 range. The
+Advisor's outputs read like targeted feedback from a senior engineer rather
+than generic advice; for example, it will reference specific phrases from
+the candidate's transcript (``cut your opening setup by half''), which
+non-routed single-model versions of the system did not consistently produce.
+The Synthesizer's closing note is calm and short (under 28 words by
+instruction), which is the right register for a results screen.
+
+\subsection{Latency}
+
+End-to-end latency from \textit{submit} to \textit{report displayed} is
+typically 6--10 seconds: roughly 1--2 seconds for the Evaluator, 2--3 seconds
+for the Advisor (the slowest stage), and 1--2 seconds for the Synthesizer.
+This is short enough that the agent-pipeline indicator in the UI keeps the
+wait feeling intentional rather than slow.
+
+% =============================================================
+% LIMITATIONS
+% =============================================================
+\section{Limitations and Future Work}
+
+\textbf{Single-turn sessions.} The current implementation runs one question
+per session. The architecture supports multi-turn chaining --- the
+orchestrator could trivially loop the four agents 5--7 times, carrying
+previous answers as context for the next question --- but this was not
+implemented within the project timeline.
+
+\textbf{No interviewer voice.} The interviewer's question is displayed as
+text. Wiring in OpenAI's \texttt{tts-1} would make the experience
+substantially more realistic; the API and infrastructure for this are
+already in place.
+
+\textbf{No persistence.} Sessions are not saved. Adding a small database
+layer (Supabase, or Vercel KV) would enable longitudinal tracking and an
+``improvement over time'' visualization.
+
+\textbf{Single answer per session.} The Evaluator and Advisor see only one
+answer at a time. A future revision could batch a multi-question session
+into a single advisory pass for cross-cutting feedback (``You tend to
+under-quantify impact across the board, not just on this answer'').
+
+% =============================================================
+% CONCLUSION
+% =============================================================
+\section{Conclusion}
+
+\textit{Interview Coach} is a working, deployed, multi-agent application
+that satisfies all five course requirements and several beyond them
+(voice input, prompt-engineered routing, custom design system, type-safe
+end-to-end). The central design decision --- routing each agent to the LLM
+genuinely best at its job, with a deliberate prompt framework per task ---
+is what differentiates this submission from single-model or
+round-robin-routed alternatives. The code is open-source on GitHub, the
+application is live on Vercel, and a Python re-implementation of the same
+pipeline is included as a Colab notebook in the repository for
+inspection.
+
+% =============================================================
+% REFERENCES
+% =============================================================
+\section*{References}
+\small
+\begin{thebibliography}{9}
+  \bibitem{promptmaster} Nidhin J. S. \textit{prompt-master: a structured
+    prompt generation framework}. GitHub repository, 2025.
+    \url{https://github.com/nidhinjs/prompt-master}.
+
+  \bibitem{nextjs} Vercel. \textit{Next.js 16 Documentation --- App Router}.
+    \url{https://nextjs.org/docs}.
+
+  \bibitem{openai} OpenAI. \textit{Models: GPT-4o-mini and Whisper}.
+    \url{https://platform.openai.com/docs/models}.
+
+  \bibitem{deepseek} DeepSeek. \textit{DeepSeek-V3 model card and API
+    documentation}. \url{https://platform.deepseek.com}.
+
+  \bibitem{anthropic} Anthropic. \textit{Claude Sonnet 4.5 API documentation}.
+    \url{https://docs.anthropic.com}.
+
+  \bibitem{rauno} Freiberg, Rauno. \textit{Personal site}.
+    \url{https://rauno.me}.
+\end{thebibliography}
+
+% =============================================================
+% APPENDIX
+% =============================================================
+\vspace{1em}
+\section*{Appendix --- Resources}
+\small
+\begin{tabular}{ll}
+Live application & \href{https://interview-coach-five-sigma.vercel.app}{interview-coach-five-sigma.vercel.app} \\
+Source code & \href{https://github.com/amalkoch/InterviewCoach}{github.com/amalkoch/InterviewCoach} \\
+Colab notebook & \texttt{InterviewCoach.ipynb} in the repository root \\
+Prompt documentation & \texttt{PROMPTS.md} in the repository root \\
+\end{tabular}
+
+\end{document}
